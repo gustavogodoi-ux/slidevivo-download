@@ -1,0 +1,83 @@
+name: Publicar instalador
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  schedule:
+    - cron: '23 7 * * *'
+permissions:
+  contents: write
+concurrency: publicar
+jobs:
+  nova:
+    runs-on: ubuntu-latest
+    outputs:
+      publicar: ${{ steps.v.outputs.publicar }}
+    steps:
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(curl -fsS --retry 3 https://slidevivo.vercel.app/atualizacao/versao.json | jq -er .version)
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && gh release view "v$v" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "publicar=nao" >> "$GITHUB_OUTPUT"
+          else
+            echo "publicar=sim" >> "$GITHUB_OUTPUT"
+          fi
+  instalador:
+    needs: nova
+    if: needs.nova.outputs.publicar == 'sim'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run baixar
+      # Assinatura digital: liga sozinha quando os dois segredos existirem.
+      - name: Certificado
+        env:
+          LINK: ${{ secrets.WIN_CSC_LINK }}
+          PASS: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: |
+          if [ -n "$LINK" ]; then
+            { echo "CSC_LINK=$LINK"; echo "CSC_KEY_PASSWORD=$PASS"; } >> "$GITHUB_ENV"
+          else
+            echo "CSC_IDENTITY_AUTO_DISCOVERY=false" >> "$GITHUB_ENV"
+          fi
+      - run: npm run instalador
+      - name: Instala e abre o programa (teste)
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\SlideVivoTeste"
+          Start-Process (Get-Item release/SlideVivo-Instalador.exe).FullName -ArgumentList '/S', "/D=$dir" -Wait
+          $app = "$dir\SlideVivo.exe"
+          if (-not (Test-Path $app)) { throw "SlideVivo.exe nao foi instalado" }
+          $p = Start-Process $app -PassThru
+          Start-Sleep -Seconds 15
+          $p.Refresh()
+          if ($p.HasExited) { throw "O programa fechou sozinho (codigo $($p.ExitCode))" }
+          Stop-Process -Id $p.Id -Force
+      - name: Publica
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(jq -er .version latest.json)
+          cp latest.json release/
+          cd release
+          sha256sum SlideVivo-Instalador.exe | tee SlideVivo-Instalador.exe.sha256
+          printf '**SHA-256 do instalador:** `%s`\n' "$(cut -d' ' -f1 SlideVivo-Instalador.exe.sha256)" >> ../notas.md
+          files=(SlideVivo-Instalador.exe SlideVivo-Instalador.exe.sha256 latest.json)
+          if gh release view "v$v" >/dev/null 2>&1; then
+            gh release upload "v$v" "${files[@]}" --clobber
+            gh release edit "v$v" --notes-file ../notas.md --latest
+          else
+            gh release create "v$v" "${files[@]}" --title "SlideVivo $v" --notes-file ../notas.md --target "$GITHUB_SHA" --latest
+          fi

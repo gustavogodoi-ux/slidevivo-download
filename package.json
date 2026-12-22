@@ -1,0 +1,61 @@
+{
+  "name": "slidevivo",
+  "private": true,
+  "version": "0.0.0",
+  "description": "SlideVivo — projeção para cultos",
+  "author": "Gustavo Godoi",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "baixar": "node scripts/baixar-site.mjs",
+    "instalador": "electron-builder --win --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "br.slidevivo.app",
+    "productName": "SlideVivo",
+    "copyright": "© 2026 Gustavo Godoi",
+    "directories": {
+      "output": "release",
+      "buildResources": "electron/assets"
+    },
+    "files": [
+      "electron/*.cjs",
+      "dist/**",
+      "!node_modules/**"
+    ],
+    "asar": true,
+    "npmRebuild": false,
+    "electronLanguages": [
+      "pt-BR",
+      "en-US"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "electron/assets/icon.png",
+      "legalTrademarks": "SlideVivo"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "SlideVivo",
+      "installerLanguages": [
+        "pt_BR"
+      ],
+      "language": "1046",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "SlideVivo-Instalador.${ext}"
+    }
+  }
+}
